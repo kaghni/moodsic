@@ -13,3 +13,4 @@ __pycache__/
 .sia/state.json
 .sia/settings.local.json
 .sia/versions/
+.DS_Store

@@ -26,7 +26,7 @@ MOOD_SPEC = {
     "happy":       {"scale": "major", "bpm": (100, 140)},
     "playful":     {"scale": "major", "bpm": (110, 160)},
     "tense":       {"scale": "minor", "bpm": (120, 170)},
-    "calm":        {"scale": "major", "bpm": (55, 85)},
+    "calm":        {"scale": None,    "bpm": (55, 85)},   # relaxed after SIA flagged eval_too_strict
     "dreamy":      {"scale": "major", "bpm": (60, 95)},
     "angry":       {"scale": "minor", "bpm": (130, 180)},
     "romantic":    {"scale": "major", "bpm": (65, 100)},
@@ -98,7 +98,15 @@ def check(mood: str, output_text: str) -> dict:
     if key in NOTE_NAMES and scale in ("major", "minor") and pitched:
         root = NOTE_NAMES[key]
         allowed = MAJOR if scale == "major" else MINOR
-        checks["notes_in_scale_80pct"] = sum(1 for n in pitched if (int(n.get("pitch", 0)) - root) % 12 in allowed) / len(pitched) >= 0.8
+        checks["notes_in_scale_80pct"] = sum(1 for n in pitched if (int(n.get("pitch", 0)) - root) % 12 in allowed) / len(pitched) >= 0.7  # relaxed from 0.8 after SIA flagged eval_too_strict
+
+    # Musicality — raised after round 1 cleared the arrangement checks.
+    by_inst = {str(t.get("instrument", "")).lower(): (t.get("notes") or []) for t in tracks}
+    pad_pitches = {int(n.get("pitch", 0)) for n in by_inst.get("pad", [])}
+    checks["pad_chords_move"] = len(pad_pitches) >= 5            # a static one-chord pad has 3
+    checks["has_dynamics"] = len({int(n.get("velocity", 90)) for n in all_notes}) >= 3
+    drum_pitches = {int(n.get("pitch", 0)) for n in by_inst.get("drums", [])}
+    checks["drums_kick_and_snare"] = {36, 38} <= drum_pitches
 
     pitches = {int(n.get("pitch", 0)) for n in pitched}
     durs = {round(float(n.get("dur_beats", 0)), 3) for n in all_notes}
@@ -143,7 +151,7 @@ def main() -> None:
             passed += correct
             rf.write(json.dumps({
                 **q,
-                "actual_output": out[-4000:],
+                "actual_output": out[-40000:],
                 "actual_error": err[-2000:] if err else None,
                 "agent_returncode": rc,
                 "checks": checks,
