@@ -1,0 +1,98 @@
+{
+ "key": "G",
+ "scale": "major",
+ "bpm": 120,
+ "bars": 4,
+ "notes": [
+  {
+   "pitch": 67,
+   "start_beat": 0.0,
+   "dur_beats": 0.5,
+   "velocity": 100
+  },
+  {
+   "pitch": 71,
+   "start_beat": 0.5,
+   "dur_beats": 0.5,
+   "velocity": 100
+  },
+  {
+   "pitch": 74,
+   "start_beat": 1.0,
+   "dur_beats": 0.5,
+   "velocity": 100
+  },
+  {
+   "pitch": 76,
+   "start_beat": 1.5,
+   "dur_beats": 0.5,
+   "velocity": 110
+  },
+  {
+   "pitch": 79,
+   "start_beat": 2.0,
+   "dur_beats": 1.0,
+   "velocity": 105
+  },
+  {
+   "pitch": 74,
+   "start_beat": 3.0,
+   "dur_beats": 0.5,
+   "velocity": 100
+  },
+  {
+   "pitch": 71,
+   "start_beat": 3.5,
+   "dur_beats": 0.5,
+   "velocity": 100
+  },
+  {
+   "pitch": 76,
+   "start_beat": 4.0,
+   "dur_beats": 0.5,
+   "velocity": 105
+  },
+  {
+   "pitch": 79,
+   "start_beat": 4.5,
+   "dur_beats": 0.5,
+   "velocity": 110
+  },
+  {
+   "pitch": 81,
+   "start_beat": 5.0,
+   "dur_beats": 1.0,
+   "velocity": 115
+  },
+  {
+   "pitch": 79,
+   "start_beat": 6.0,
+   "dur_beats": 0.5,
+   "velocity": 105
+  },
+  {
+   "pitch": 76,
+   "start_beat": 6.5,
+   "dur_beats": 0.5,
+   "velocity": 100
+  },
+  {
+   "pitch": 74,
+   "start_beat": 7.0,
+   "dur_beats": 0.5,
+   "velocity": 100
+  },
+  {
+   "pitch": 71,
+   "start_beat": 7.5,
+   "dur_beats": 0.5,
+   "velocity": 95
+  },
+  {
+   "pitch": 67,
+   "start_beat": 8.0,
+   "dur_beats": 2.0,
+   "velocity": 100
+  }
+ ]
+}

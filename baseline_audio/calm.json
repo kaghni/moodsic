@@ -1,0 +1,56 @@
+{
+ "key": "Am",
+ "scale": "minor",
+ "bpm": 60,
+ "bars": 4,
+ "notes": [
+  {
+   "pitch": 69,
+   "start_beat": 0,
+   "dur_beats": 2,
+   "velocity": 60
+  },
+  {
+   "pitch": 65,
+   "start_beat": 2,
+   "dur_beats": 2,
+   "velocity": 60
+  },
+  {
+   "pitch": 62,
+   "start_beat": 4,
+   "dur_beats": 2,
+   "velocity": 60
+  },
+  {
+   "pitch": 65,
+   "start_beat": 6,
+   "dur_beats": 2,
+   "velocity": 60
+  },
+  {
+   "pitch": 69,
+   "start_beat": 8,
+   "dur_beats": 1.5,
+   "velocity": 55
+  },
+  {
+   "pitch": 67,
+   "start_beat": 9.5,
+   "dur_beats": 1.5,
+   "velocity": 55
+  },
+  {
+   "pitch": 65,
+   "start_beat": 11,
+   "dur_beats": 2,
+   "velocity": 55
+  },
+  {
+   "pitch": 62,
+   "start_beat": 13,
+   "dur_beats": 3,
+   "velocity": 50
+  }
+ ]
+}

@@ -74,7 +74,7 @@ def check(mood: str, output_text: str) -> dict:
     checks["scale_matches_mood"] = (spec["scale"] is None) or (scale == spec["scale"])
     checks["bpm_in_mood_range"] = isinstance(bpm, (int, float)) and spec["bpm"][0] <= bpm <= spec["bpm"][1]
     checks["bars_is_4_or_8"] = bars in (4, 8)
-    checks["has_enough_notes"] = len(notes) >= 8
+    checks["has_enough_notes"] = len([n for t in (comp.get("tracks") or []) for n in (t.get("notes") or [])] or notes) >= 8
 
     if key in NOTE_NAMES and scale in ("major", "minor") and notes:
         root = NOTE_NAMES[key]
@@ -84,12 +84,28 @@ def check(mood: str, output_text: str) -> dict:
     else:
         checks["notes_in_scale_80pct"] = False
 
-    pitches = {int(n.get("pitch", 0)) for n in notes}
+    # Arrangement richness — the checks a listener can actually hear. A single
+    # sine line fails all four; drums + bass + pad + lead passes them.
+    tracks = comp.get("tracks") if isinstance(comp.get("tracks"), list) else []
+    instruments = {str(t.get("instrument", "")).lower() for t in tracks}
+    all_notes = [n for t in tracks for n in (t.get("notes") or [])] or notes
+    checks["has_3_plus_instruments"] = len(instruments & {"lead", "bass", "pad", "drums"}) >= 3
+    checks["has_drums"] = "drums" in instruments and any((t.get("notes") for t in tracks if t.get("instrument") == "drums"))
+    checks["has_bass"] = "bass" in instruments and any((t.get("notes") for t in tracks if t.get("instrument") == "bass"))
+    checks["note_density_4_per_bar"] = bars in (4, 8) and len(all_notes) >= 4 * bars
+    # scale membership is judged on pitched tracks only — drums are unpitched
+    pitched = [n for t in tracks for n in (t.get("notes") or []) if t.get("instrument") != "drums"] or notes
+    if key in NOTE_NAMES and scale in ("major", "minor") and pitched:
+        root = NOTE_NAMES[key]
+        allowed = MAJOR if scale == "major" else MINOR
+        checks["notes_in_scale_80pct"] = sum(1 for n in pitched if (int(n.get("pitch", 0)) - root) % 12 in allowed) / len(pitched) >= 0.8
+
+    pitches = {int(n.get("pitch", 0)) for n in pitched}
     durs = {round(float(n.get("dur_beats", 0)), 3) for n in notes}
     checks["not_degenerate"] = len(pitches) >= 4 and len(durs) >= 2
 
     if bars in (4, 8) and notes:
-        last_end = max(float(n.get("start_beat", 0)) + float(n.get("dur_beats", 0)) for n in notes)
+        last_end = max(float(n.get("start_beat", 0)) + float(n.get("dur_beats", 0)) for n in all_notes)
         checks["fills_the_bars"] = abs(last_end - bars * 4) <= 2.0
     else:
         checks["fills_the_bars"] = False

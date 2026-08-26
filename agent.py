@@ -84,29 +84,79 @@ def parse_composition(text: str) -> dict:
     return json.loads(s[a : b + 1])
 
 
+INSTRUMENTS = ("lead", "bass", "pad", "drums")
+
+
+def _voice(instrument: str, freq: float, t: float, i: int, length: int, sr: int) -> float:
+    """One sample of one instrument. Deliberately simple synthesis, but each voice is
+    distinct enough that an arrangement is audibly richer than a single line."""
+    if instrument == "drums":
+        # pitch 36 = kick (sine sweep), 38 = snare (noise burst), else hat (short noise)
+        import random
+        p = int(round(freq_to_pitch(freq)))
+        if p == 36:
+            f = 120.0 * math.exp(-8.0 * i / sr) + 40.0
+            return math.sin(2 * math.pi * f * t) * math.exp(-12.0 * i / sr)
+        if p == 38:
+            return (random.random() * 2 - 1) * math.exp(-18.0 * i / sr) * 0.8
+        return (random.random() * 2 - 1) * math.exp(-60.0 * i / sr) * 0.4
+    env = min(1.0, i / (0.01 * sr))
+    if instrument == "bass":
+        env *= math.exp(-2.0 * i / max(length, 1))
+        sq = 1.0 if math.sin(2 * math.pi * freq * t) > 0 else -1.0
+        return env * (0.7 * math.sin(2 * math.pi * freq * t) + 0.3 * sq)
+    if instrument == "pad":
+        env *= min(1.0, i / (0.15 * sr)) * (1.0 - 0.6 * i / max(length, 1))
+        return env * 0.5 * (math.sin(2 * math.pi * freq * t)
+                            + 0.5 * math.sin(2 * math.pi * freq * 1.005 * t)
+                            + 0.25 * math.sin(4 * math.pi * freq * t))
+    env *= math.exp(-3.0 * i / max(length, 1))
+    return env * (math.sin(2 * math.pi * freq * t) + 0.3 * math.sin(4 * math.pi * freq * t))
+
+
+def freq_to_pitch(freq: float) -> float:
+    return 69 + 12 * math.log2(max(freq, 1e-6) / 440.0)
+
+
+def tracks_of(comp: dict) -> list[dict]:
+    """Normalize a composition to a list of {instrument, notes}. A bare `notes`
+    list (the naive format) is a single lead track."""
+    tracks = comp.get("tracks")
+    if isinstance(tracks, list) and tracks:
+        out = []
+        for tr in tracks:
+            inst = str(tr.get("instrument", "lead")).lower()
+            out.append({"instrument": inst if inst in INSTRUMENTS else "lead", "notes": tr.get("notes", [])})
+        return out
+    return [{"instrument": "lead", "notes": comp.get("notes", [])}]
+
+
 def render_wav(comp: dict, path: str, sample_rate: int = 22050) -> float:
-    """Additive-synth the note list to a 16-bit mono WAV. Returns duration in seconds."""
+    """Mix every track to a 16-bit mono WAV. Returns duration in seconds."""
     bpm = float(comp.get("bpm", 100))
     sec_per_beat = 60.0 / bpm
-    notes = comp.get("notes", [])
-    total_beats = max((n["start_beat"] + n["dur_beats"] for n in notes), default=4.0)
+    tracks = tracks_of(comp)
+    all_notes = [n for tr in tracks for n in tr["notes"]]
+    total_beats = max((float(n["start_beat"]) + float(n["dur_beats"]) for n in all_notes), default=4.0)
     total_sec = total_beats * sec_per_beat + 0.5
     n_samples = int(total_sec * sample_rate)
     buf = [0.0] * n_samples
+    gain = {"lead": 0.55, "bass": 0.5, "pad": 0.3, "drums": 0.6}
 
-    for n in notes:
-        freq = 440.0 * 2 ** ((float(n["pitch"]) - 69) / 12)
-        amp = 0.6 * float(n.get("velocity", 90)) / 127.0
-        start = int(n["start_beat"] * sec_per_beat * sample_rate)
-        length = int(n["dur_beats"] * sec_per_beat * sample_rate)
-        for i in range(length):
-            idx = start + i
-            if idx >= n_samples:
-                break
-            t = i / sample_rate
-            env = min(1.0, i / (0.01 * sample_rate)) * math.exp(-3.0 * i / max(length, 1))
-            # fundamental + a little 2nd harmonic so it isn't a pure sine
-            buf[idx] += amp * env * (math.sin(2 * math.pi * freq * t) + 0.3 * math.sin(4 * math.pi * freq * t))
+    for tr in tracks:
+        inst = tr["instrument"]
+        for n in tr["notes"]:
+            freq = 440.0 * 2 ** ((float(n["pitch"]) - 69) / 12)
+            amp = gain[inst] * float(n.get("velocity", 90)) / 127.0
+            start = int(float(n["start_beat"]) * sec_per_beat * sample_rate)
+            length = int(float(n["dur_beats"]) * sec_per_beat * sample_rate)
+            if inst == "drums":
+                length = min(length, int(0.25 * sample_rate))
+            for i in range(length):
+                idx = start + i
+                if idx >= n_samples:
+                    break
+                buf[idx] += amp * _voice(inst, freq, i / sample_rate, i, length, sample_rate)
 
     peak = max(1e-9, max(abs(x) for x in buf))
     scale = 0.9 / peak if peak > 0.9 else 1.0
@@ -131,7 +181,8 @@ def run(mood: str, case_id: str) -> dict:
         "scale": comp.get("scale"),
         "bpm": comp.get("bpm"),
         "bars": comp.get("bars"),
-        "note_count": len(comp.get("notes", [])),
+        "note_count": sum(len(t["notes"]) for t in tracks_of(comp)),
+        "instruments": [t["instrument"] for t in tracks_of(comp)],
         "duration_sec": round(duration, 2),
         "wav": wav_path,
         "composition": comp,

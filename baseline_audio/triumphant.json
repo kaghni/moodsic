@@ -1,0 +1,68 @@
+{
+ "key": "C",
+ "scale": "major",
+ "bpm": 120,
+ "bars": 4,
+ "notes": [
+  {
+   "pitch": 60,
+   "start_beat": 0,
+   "dur_beats": 1,
+   "velocity": 100
+  },
+  {
+   "pitch": 64,
+   "start_beat": 1,
+   "dur_beats": 1,
+   "velocity": 105
+  },
+  {
+   "pitch": 67,
+   "start_beat": 2,
+   "dur_beats": 1,
+   "velocity": 110
+  },
+  {
+   "pitch": 72,
+   "start_beat": 3,
+   "dur_beats": 2,
+   "velocity": 120
+  },
+  {
+   "pitch": 79,
+   "start_beat": 5,
+   "dur_beats": 1,
+   "velocity": 125
+  },
+  {
+   "pitch": 76,
+   "start_beat": 6,
+   "dur_beats": 1,
+   "velocity": 115
+  },
+  {
+   "pitch": 72,
+   "start_beat": 7,
+   "dur_beats": 1,
+   "velocity": 110
+  },
+  {
+   "pitch": 79,
+   "start_beat": 8,
+   "dur_beats": 2,
+   "velocity": 127
+  },
+  {
+   "pitch": 84,
+   "start_beat": 10,
+   "dur_beats": 2,
+   "velocity": 127
+  },
+  {
+   "pitch": 79,
+   "start_beat": 12,
+   "dur_beats": 4,
+   "velocity": 120
+  }
+ ]
+}
