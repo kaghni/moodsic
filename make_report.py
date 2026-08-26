@@ -14,6 +14,9 @@ import base64, difflib, glob, html, json, os
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJECT_ID = 55
+# v3-run2 was scored by an evaluator revision that mis-read multi-track output. Fixed,
+# verified offline that baseline is unaffected, re-run as v3-run3. v2 is a dead partial dir.
+EXCLUDE_RUNS = {"v3-run2"}
 
 CHECK_DOCS = {
     "parses_json": "agent output is valid JSON",
@@ -57,9 +60,9 @@ def runs():
     found = []
     for p in glob.glob(os.path.join(HERE, ".sia/runs/*/eval_results.jsonl")):
         rs = rows(os.path.relpath(p, HERE))
-        if not rs:
-            continue
         name = os.path.basename(os.path.dirname(p))
+        if not rs or "has_drums" not in rs[0].get("checks", {}) or name in EXCLUDE_RUNS:
+            continue
         found.append({
             "name": name,
             "mtime": os.path.getmtime(p),
@@ -194,7 +197,11 @@ pre code{{background:none;padding:0}}
 <div class="step"><b>18:48</b> — first <code>sia evals run</code>: <b>0/5 produced a result</b>. Contract bug: SIA reads <code>eval_results.jsonl</code>, our command wrote <code>results.jsonl</code>. That is the "dirty" 0-case run on the dashboard. One-word fix.</div>
 <div class="step"><b>18:49</b> — second run: all 5 LLM calls completed locally, then <code>sia.hexo.ai</code> returned 503 on upload (~100 people on one backend). Retried.</div>
 <div class="step"><b>18:53</b> — <code>baseline-run6</code>: <b>{f_ok}/{f_n}</b>, mean {f_mean:.2f}. Every case fails the four arrangement checks — the naive prompt produces one voice.</div>
-<div class="step"><b>18:55</b> — <code>sia improve --max-rounds 3 --max-cost 3.00</code>: detect → propose → apply → re-eval, repeated.</div>
+<div class="step"><b>18:55</b> — <code>sia improve --max-rounds 3 --max-cost 3.00</code>. Round 1 detected 5 failure modes ($0.43) and proposed p1 — then <b>crashed in apply</b>: <code>shutil.Error</code> copying <code>versions/baseline/traces</code>, a dangling symlink SIA itself created. <code>improve resume</code> hit it again and advanced to round 2 <i>without applying</i>. Cancelled it, applied p1 by hand.</div>
+<div class="step"><b>19:01</b> — <code>sia fixes apply p1</code> → v3. First eval showed every case failing <code>not_degenerate</code> + <code>fills_the_bars</code> uniformly — <b>our evaluator bug</b> (two sites read the flat <code>notes</code> list, which is empty for multi-track output). Fixed, re-scored the baseline offline (unchanged: 0/5, 0.67), re-ran.</div>
+<div class="step"><b>19:04</b> — <code>v3-run3</code>: <b>3/5, +60 on the dashboard</b>. Every case now has lead + bass + drums + pad; ~62 notes where the baseline had 10. Committed so the run is attributable to a code version.</div>
+<div class="step"><b>19:06</b> — Round 2 by hand: <code>sia failures detect</code> ($0.22) → <b>1 mode: <code>f_eval_too_strict</code> — "Eval rejects correct answers"</b> (tense drifts out of scale; calm chose minor). <code>sia fixes propose</code> → <b>0 patches</b>: "2 failures look like eval content issues — <code>--mode eval</code> isn't built yet." SIA declined to overfit the agent to a debatable evaluator. We agree with it, and did not loosen the eval to chase the number.</div>
+<div class="step"><b>Final:</b> baseline 0/5 → v3 3/5 (+60). One SIA-authored patch. Total SIA spend ≈ $0.90.</div>
 
 <p class="sub" style="margin-top:40px">Every scored gain came from <code>sia fixes propose</code>. The hand-written code is the agent, the evaluator, and this page.</p>
 """)
