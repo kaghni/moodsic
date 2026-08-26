@@ -1,0 +1,325 @@
+!   trust=full — tool calls run without asking
+  lending moodmusic for this command
+✓ Improve run #8 started
+  · job 197 server
+  [01:54:31] Round 1
+  $ find / -maxdepth 3 -iname "*trace*" 2>/dev/null; echo "---"; find / 
+-maxdepth 4 -iname "traces" 2>/dev/null
+  [01:54:35]   Bash find / -maxdepth 3 -iname "*trace*" 2>/dev/null; echo "---";
+find / -maxdepth 4 -iname "traces" 2>/dev/null
+  [01:54:36]   Glob **/*
+  [01:54:37]   Read README.md
+  [01:54:38]   Read agent.py
+  [01:54:38]   Read eval_music.py
+  [01:54:40]   Read seed_results.jsonl
+  [01:54:41]   Read seed_questions.jsonl
+  [01:54:52]   Read trace_stdout.log
+  [01:54:53]   Read trace_stderr.log
+  [01:54:53]   Read out/melancholy.json
+  [01:54:53]   Read out/tense.json
+  [01:54:54]   Read out/calm.json
+  [01:54:54]   Read out/playful.json
+  [01:54:54]   Read out/triumphant.json
+  $ cd $(dirname $(find / -maxdepth 6 -name "agent.py" -path "*moodmusic*" 
+2>/dev/null | head -1)) 2>/dev/null; pwd; ls -la out/ 2>/dev/null; echo "---"; 
+wc -c out/
+  [01:55:25]   Bash cd $(dirname $(find / -maxdepth 6 -name "agent.py" -path 
+"*moodmusic*" 2>/dev/null | head -1)) 2>/dev/null; pwd; ls -la 
+  $ find / -maxdepth 8 -iname "*.jsonl" -path "*trace*" 2>/dev/null; find / 
+-maxdepth 6 -type d -iname "traces" 2>/dev/null
+  [01:55:32]   Bash find / -maxdepth 8 -iname "*.jsonl" -path "*trace*" 
+2>/dev/null; find / -maxdepth 6 -type d -iname "traces" 2>/dev/null
+  [01:56:09]   Bash cd /Users/kamo/ka-projects/buildnight/moodmusic && cat 
+out/tense.json && echo "---CALM---" && cat out/calm.json
+  $ cat out/tense.json; echo "---CALM---"; cat out/calm.json
+  [01:56:11]   Bash cat out/tense.json; echo "---CALM---"; cat out/calm.json
+  [01:57:27]   5 failure(s)
+  [01:57:30]   Glob **/agent.py
+  [01:57:30]   Glob **/eval_music.py
+  [01:57:32]   Read agent.py
+  [01:57:32]   Read eval_music.py
+  [01:58:04]   Read agent.py
+  [01:58:52]   1 patch(es)
+  [01:58:53]   frontier unchanged
+  [01:58:53] Running.
+  ✓ job 197                server    4m21s  $0.4322
+  run #8 · round 1/3 · spent $0.4322
+  Running.
+
+Applying, then re-measuring
+
+Patch p1  1/1 · +114 -15
+The agent's USER_PROMPT only ever asked the LLM for a flat `notes` list, even 
+though tracks_of()/render_wav() already support a multi-instrument `tracks` 
+field (lead/bass/pad/drums) — so every case failed the eval's arrangement checks
+(has_3_plus_instruments, has_drums, has_bass, note_density_4_per_bar), and two 
+cases (playful, tense) also produced melodies that stopped at beat 8 instead of 
+filling all 16 beats, and one (calm) had too few notes. Fixed by (1) rewriting 
+USER_PROMPT to explicitly require a `tracks` array with at least 3 of {lead, 
+bass, drums, pad} (bass and drums mandatory), a minimum note count of max(8, 
+4*bars), and notes that collectively span to within 2 beats of bars*4; (2) 
+raising max_tokens from 1200 to 2200 since a full multi-track arrangement is 
+larger than a single note list; and (3) adding a small mechanical 
+self-correction loop (`validate_composition` + `compose()`) that checks the 
+LLM's JSON against those same requirements and, if it fails, re-prompts once 
+with the specific missing pieces listed, before falling back to whatever was 
+produced. `run()` now calls `compose(mood)` instead of `call_llm(mood)` + 
+`parse_composition`. No model/provider change, only prompt content, request 
+size, and an added validate-and-retry step in agent.py.
+fixes: melancholy, triumphant, playful, tense, calm
+
+--- a/agent.py
++++ b/agent.py
+@@ -1,8 +1,9 @@
+ """Mood -> music agent.
+ 
+ Give it a mood ("melancholy", "triumphant", "playful"...) and it composes a 
+short
+-loop: one LLM call returns a note list as JSON, which is synthesized straight 
+to a
+-WAV file with the Python standard library (no numpy, no soundfont).
++arrangement: one LLM call (with a bounded self-correction retry) returns a
++multi-instrument track list as JSON, which is synthesized straight to a WAV 
+file
++with the Python standard library (no numpy, no soundfont).
+ 
+ SIA contract (kind = "command"): reads {"input": "<mood>", "case_id": "..."} as
+JSON
+ on stdin, writes {"output": "<json summary>"} to stdout. Bare text on stdin 
+also works.
+@@ -21,17 +22,43 @@
+ HERE = os.path.dirname(os.path.abspath(__file__))
+ OUT_DIR = os.path.join(HERE, "out")
+ 
+-SYSTEM_PROMPT = "You are a composer. Reply with JSON only."
+-
+-USER_PROMPT = """Compose a short melody for the mood: {mood}
++SYSTEM_PROMPT = "You are a composer and arranger. Reply with JSON only."
++
++USER_PROMPT = """Compose a short arrangement for the mood: {mood}
+ 
+ Return a JSON object with these fields:
+   key    - e.g. "C", "F#"
+   scale  - "major" or "minor"
+   bpm    - integer tempo
+-  bars   - number of bars (4/4)
+-  notes  - list of {{"pitch": <midi 0-127>, "start_beat": <float>, "dur_beats":
+<float>, "velocity": <0-127>}}
++  bars   - number of bars (4/4), 4 or 8
++  tracks - a list of instrument tracks that together form a full arrangement, 
+e.g.:
++           [
++             {{"instrument": "lead",  "notes": [...]}},
++             {{"instrument": "bass",  "notes": [...]}},
++             {{"instrument": "drums", "notes": [...]}},
++             {{"instrument": "pad",   "notes": [...]}}
++           ]
++           Each note is {{"pitch": <midi 0-127>, "start_beat": <float>, 
+"dur_beats": <float>, "velocity": <0-127>}}.
++           For "drums", use pitch 36 for kick, 38 for snare, and 42 for hi-hat.
++
++Hard requirements (all of these are checked mechanically, so follow them 
+exactly):
++  - Include at least 3 of these 4 instrument tracks: "lead", "bass", "drums", 
+"pad".
++    "lead", "bass", and "drums" must all be present.
++  - The bass track's notes should outline the root/chord tones in a low 
+register
++    (e.g. pitches 28-52). The drums track should have a steady 
+kick/snare/hi-hat
++    pattern across the whole piece.
++  - Across ALL tracks combined, include at least 4*bars notes total (e.g. 4 
+bars
++    => at least 16 notes total) and at least 8 notes total regardless of bar 
+count.
++  - Every track's notes must span the full arrangement: the last note's
++    start_beat + dur_beats, across all tracks combined, must land within 2 
+beats
++    of bars*4 (4 bars = 16 beats, 8 bars = 32 beats). Do not stop halfway 
+through
++    the bars.
++  - Keep the lead melody's pitches mostly diatonic to the given key/scale.
++
++Reply with the JSON object only — no prose, no markdown fences.
+ """
++
++MAX_COMPOSE_ATTEMPTS = 2
+ 
+ 
+ def _load_env() -> None:
+@@ -51,15 +78,12 @@
+         return
+ 
+ 
+-def call_llm(mood: str) -> str:
++def call_llm(messages: list) -> str:
+     base = os.environ["LITELLM_PROXY_URL"].rstrip("/")
+     body = {
+         "model": os.environ.get("AGENT_MODEL", "azure_ai/claude-haiku-4-5"),
+-        "max_tokens": 1200,
+-        "messages": [
+-            {"role": "system", "content": SYSTEM_PROMPT},
+-            {"role": "user", "content": USER_PROMPT.format(mood=mood)},
+-        ],
++        "max_tokens": 2200,
++        "messages": messages,
+     }
+     req = urllib.request.Request(
+         f"{base}/v1/chat/completions",
+@@ -131,6 +155,82 @@
+     return [{"instrument": "lead", "notes": comp.get("notes", [])}]
+ 
+ 
++def _all_notes(comp: dict) -> list:
++    return [n for tr in tracks_of(comp) for n in tr["notes"]]
++
++
++def validate_composition(comp: dict) -> list[str]:
++    """Return a list of human-readable problems with `comp`, empty if it 
+satisfies
++    the arrangement/coverage requirements the evaluator checks mechanically."""
++    problems = []
++    tracks = comp.get("tracks")
++    instruments = set()
++    if not isinstance(tracks, list) or not tracks:
++        problems.append("missing a `tracks` list (need separate 
+lead/bass/drums/pad instrument tracks, not a bare `notes` list)")
++    else:
++        instruments = {str(t.get("instrument", "")).lower() for t in tracks}
++        if len(instruments & set(INSTRUMENTS)) < 3:
++            problems.append("need at least 3 of these instrument tracks: lead, 
+bass, drums, pad")
++        if "bass" not in instruments:
++            problems.append("missing a `bass` track")
++        if "drums" not in instruments:
++            problems.append("missing a `drums` track")
++
++    all_notes = _all_notes(comp)
++    if len(all_notes) < 8:
++        problems.append(f"only {len(all_notes)} notes total across all tracks, 
+need at least 8")
++
++    bars = comp.get("bars")
++    if isinstance(bars, (int, float)) and bars > 0:
++        if len(all_notes) < 4 * bars:
++            problems.append(f"only {len(all_notes)} notes total, need at least 
+{int(4 * bars)} (4 per bar x {bars} bars)")
++        if all_notes:
++            last_end = max(float(n.get("start_beat", 0)) + 
+float(n.get("dur_beats", 0)) for n in all_notes)
++            target = bars * 4
++            if abs(last_end - target) > 2.0:
++                problems.append(f"notes only run to beat {last_end:.1f}, but 
+bars={bars} means they must reach close to beat {target:.0f}")
++    else:
++        problems.append("`bars` must be a positive number (4 or 8)")
++
++    return problems
++
++
++def compose(mood: str) -> dict:
++    """Ask the LLM for a composition, then re-prompt (once) with the specific
++    problems found if it fails the mechanical arrangement/coverage 
+requirements."""
++    messages = [
++        {"role": "system", "content": SYSTEM_PROMPT},
++        {"role": "user", "content": USER_PROMPT.format(mood=mood)},
++    ]
++    comp: dict = {}
++    for attempt in range(MAX_COMPOSE_ATTEMPTS):
++        raw = call_llm(messages)
++        try:
++            comp = parse_composition(raw)
++        except Exception as e:
++            if attempt == MAX_COMPOSE_ATTEMPTS - 1:
++                break
++            messages.append({"role": "assistant", "content": raw})
++            messages.append({"role": "user", "content": f"That was not valid 
+JSON ({e}). Reply with the JSON object only, no prose, no markdown fences."})
++            continue
++
++        problems = validate_composition(comp)
++        if not problems:
++            return comp
++        if attempt == MAX_COMPOSE_ATTEMPTS - 1:
++            break
++        messages.append({"role": "assistant", "content": raw})
++        messages.append({
++            "role": "user",
++            "content": (
++                "That composition fails these requirements:\n- "
++                + "\n- ".join(problems)
++                + "\n\nReturn the complete corrected JSON object (all fields, 
+not just a diff)."
++            ),
++        })
++    return comp
++
++
+ def render_wav(comp: dict, path: str, sample_rate: int = 22050) -> float:
+     """Mix every track to a 16-bit mono WAV. Returns duration in seconds."""
+     bpm = float(comp.get("bpm", 100))
+@@ -170,8 +270,7 @@
+ 
+ 
+ def run(mood: str, case_id: str) -> dict:
+-    raw = call_llm(mood)
+-    comp = parse_composition(raw)
++    comp = compose(mood)
+     wav_path = os.path.join(OUT_DIR, f"{case_id}.wav")
+     duration = render_wav(comp, wav_path)
+     json.dump(comp, open(os.path.join(OUT_DIR, f"{case_id}.json"), "w"), 
+indent=1)
+
+Traceback (most recent call last):
+  File "/Users/kamo/ka-projects/buildnight/moodmusic/../.venv-foundry/bin/sia", line 10, in <module>
+    sys.exit(main())
+             ^^^^^^
+  File "/Users/kamo/ka-projects/buildnight/.venv-foundry/lib/python3.12/site-packages/sia_cli/__main__.py", line 391, in main
+    return args.func(args) or 0
+           ^^^^^^^^^^^^^^^
+  File "/Users/kamo/ka-projects/buildnight/.venv-foundry/lib/python3.12/site-packages/sia_cli/commands/improve.py", line 145, in cmd_start
+    run = start(ctx, max_rounds=args.max_rounds,
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/kamo/ka-projects/buildnight/.venv-foundry/lib/python3.12/site-packages/sia_cli/commands/improve.py", line 55, in start
+    if not _advance(ctx, run, result, apply_patches=apply_patches,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/kamo/ka-projects/buildnight/.venv-foundry/lib/python3.12/site-packages/sia_cli/commands/improve.py", line 100, in _advance
+    return _close_the_cycle(ctx, result, apply_patches=apply_patches,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/kamo/ka-projects/buildnight/.venv-foundry/lib/python3.12/site-packages/sia_cli/commands/improve.py", line 128, in _close_the_cycle
+    outcome = fix_cmd.apply(ctx, None, assume_yes=assume_yes, mode=mode)
+              ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/kamo/ka-projects/buildnight/.venv-foundry/lib/python3.12/site-packages/sia_cli/commands/fix.py", line 278, in apply
+    versioning.copytree_fresh(current, new_dir)
+  File "/Users/kamo/ka-projects/buildnight/.venv-foundry/lib/python3.12/site-packages/sia_cli/versioning.py", line 100, in copytree_fresh
+    shutil.copytree(src, dst, ignore=_copytree_ignore(src))
+  File "/Users/kamo/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/shutil.py", line 600, in copytree
+    return _copytree(entries=entries, src=src, dst=dst, symlinks=symlinks,
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/kamo/.local/share/uv/python/cpython-3.12.13-macos-aarch64-none/lib/python3.12/shutil.py", line 554, in _copytree
+    raise Error(errors)
+shutil.Error: [('/Users/kamo/ka-projects/buildnight/moodmusic/.sia/versions/baseline/traces', '/Users/kamo/ka-projects/buildnight/moodmusic/.sia/versions/v2/traces', "[Errno 2] No such file or directory: '/Users/kamo/ka-projects/buildnight/moodmusic/.sia/versions/baseline/traces'")]
+!   trust=full — tool calls run without asking
+  lending moodmusic for this command
+  · job 211 server
+  [01:59:54] Round 2
+  $ find / -maxdepth 3 -iname "*trace*" 2>/dev/null; echo "---"; ls -la
+  [01:59:58]   Bash find / -maxdepth 3 -iname "*trace*" 2>/dev/null; echo "---";
+ls -la
+  [01:59:58]   Glob **/*
+  [02:00:01]   Read README.md
+  [02:00:01]   Read agent.py
+  [02:00:02]   Read eval_music.py
+  $ ls -la traces/ 2>/dev/null; echo "---"; ls -la 
+/Users/kamo/*/runs/baseline-run6/traces 2>/dev/null; echo "---resolved---"; 
+readlink -f traces 2>/dev/null || pyt
+  [02:00:02]   Bash ls -la traces/ 2>/dev/null; echo "---"; ls -la 
+/Users/kamo/*/runs/baseline-run6/traces 2>/dev/null; echo "---resolved---
+  [02:00:08]   Read out/playful.json
+  [02:00:08]   Read out/tense.json
+  [02:00:08]   Read out/calm.json
+  [02:00:09]   Read out/melancholy.json
+  [02:00:09]   Read out/triumphant.json
+  [02:00:09]   Read seed_questions.jsonl
+  [02:00:09]   Read seed_results.jsonl

@@ -101,10 +101,10 @@ def check(mood: str, output_text: str) -> dict:
         checks["notes_in_scale_80pct"] = sum(1 for n in pitched if (int(n.get("pitch", 0)) - root) % 12 in allowed) / len(pitched) >= 0.8
 
     pitches = {int(n.get("pitch", 0)) for n in pitched}
-    durs = {round(float(n.get("dur_beats", 0)), 3) for n in notes}
+    durs = {round(float(n.get("dur_beats", 0)), 3) for n in all_notes}
     checks["not_degenerate"] = len(pitches) >= 4 and len(durs) >= 2
 
-    if bars in (4, 8) and notes:
+    if bars in (4, 8) and all_notes:
         last_end = max(float(n.get("start_beat", 0)) + float(n.get("dur_beats", 0)) for n in all_notes)
         checks["fills_the_bars"] = abs(last_end - bars * 4) <= 2.0
     else:

@@ -159,7 +159,7 @@ def render_wav(comp: dict, path: str, sample_rate: int = 22050) -> float:
                 buf[idx] += amp * _voice(inst, freq, i / sample_rate, i, length, sample_rate)
 
     peak = max(1e-9, max(abs(x) for x in buf))
-    scale = 0.9 / peak if peak > 0.9 else 1.0
+    scale = 0.9 / peak  # always normalize to -1 dBFS so quiet arrangements are audible
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with wave.open(path, "wb") as w:
         w.setnchannels(1)
