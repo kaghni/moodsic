@@ -1,4 +1,4 @@
-# moodsic — a mood → music agent, improved by SIA Foundry
+# moodsic: a mood → music agent, improved by SIA Foundry
 
 Give it a mood, it composes a short loop and renders a playable WAV. Built in one evening at
 Frontier Build Night (AWS Builder Loft, 2026-08-25) to see what [SIA Foundry](https://sia.hexo.ai)
